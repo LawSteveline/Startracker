@@ -1,2 +1,9 @@
 .pio/
 .vscode/
+__pycache__/
+*.pyc
+websteuerung/*.o
+websteuerung/*.elf
+websteuerung/*.hex
+*private*key*
+startracker_access_key*
