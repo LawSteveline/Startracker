@@ -1,4 +1,56 @@
-# Startracker – Testaufbau
+# Startracker – vom OG Star Tracker V2 zur Panoramakamera
+
+Für lange Belichtungen am Nachthimmel muss die Kamera der scheinbaren
+Bewegung der Sterne folgen. Dafür nutze ich die 3D-gedruckte Mechanik des
+[OG Star Tracker V2](https://www.printables.com/model/348574-og-star-tracker-v2)
+von [OG Star Tech](https://github.com/OG-star-tech/OG-star-tracker-).
+Hier entwickle ich meine eigene Steuerung für Motor und Kamera. Langfristig
+möchte ich mit demselben Aufbau auch mehrzeilige Panoramen aufnehmen.
+
+## Was heute funktioniert
+
+- **Einachsige Nachführung.** Ein Arduino Nano steuert den Schrittmotor über
+  einen TMC2209. Start, Stopp und Geschwindigkeit lassen sich vom Handy
+  über die [Websteuerung auf dem Raspberry Pi](websteuerung/) bedienen.
+  Die genaue Übersetzung am montierten Tracker muss ich noch überprüfen.
+- **Kamerasteuerung.** Über die Weboberfläche kann ich die Livevorschau
+  ansehen, Fotoserien starten und verschiedene Kombinationen aus ISO und
+  Belichtungszeit testen.
+
+## In Arbeit – automatische Polausrichtung
+
+Damit die Nachführung stimmt, muss die Drehachse des Trackers parallel zur
+Erdachse stehen. Dafür soll der Tracker selbst messen, wie weit er noch
+vom Himmelspol abweicht.
+
+Der [Prototyp für die Dreipunktmessung](polausrichtung/) kann drei Aufnahmen
+mit zwei Motorfahrten dazwischen automatisch anstoßen. Der Pi gleicht die
+Sternfelder mit einem lokalen Katalog ab und berechnet aus den Bildrichtungen,
+Aufnahmezeiten und dem Standort die nötige Korrektur in Höhe und Azimut.
+**Die Montierung verstelle ich bisher von Hand.**
+
+Als Nächstes will ich die komplette Folge mit Motor und Kamera unter freiem
+Himmel testen und die berechneten Korrekturen mit einer unabhängigen
+Referenz vergleichen. Danach möchte ich beim Verstellen direkt im Livebild
+sehen, in welche Richtung und wie weit ich noch korrigieren muss.
+
+## Ausblick – zweite Achse und Panoramen
+
+1. **Mechanik weiterentwickeln.** Mit Claude möchte ich die Halterung für
+   eine zweite motorisierte Achse als 3D-Modell entwerfen. Am Probedruck
+   will ich prüfen, wie weit sich die Kamera mit Objektiv schwenken und
+   neigen lässt, ohne am Aufbau anzustoßen.
+2. **Beide Achsen ansteuern.** Für ein Panorama soll die Kamera eine Position
+   anfahren, ausschwingen und erst dann auslösen. Am Ende einer Reihe soll
+   die zweite Achse die Kamera für die nächste Bildreihe neigen.
+3. **Panoramaserien planen.** In der Weboberfläche möchte ich Bildbereich,
+   Brennweite, Sensorgröße und gewünschte Überlappung angeben. Daraus soll
+   der Pi die Aufnahmepositionen berechnen und das Raster automatisch abfahren.
+
+Die zweite Achse und der Panoramamodus sind geplant. Der aktuelle Aufbau
+hat eine motorisierte Achse.
+
+## Hardware und Testaufbau
 
 Arduino Nano ATmega328P mit CNC Shield V4 (HW-702), TMC2209 und X-Achse.
 Auf diesem Aufbau wurden X-STEP an D5, X-DIR an D2 und ENABLE an D8
@@ -100,7 +152,6 @@ der vorhandene Overlay-Modus verwendet einzelne, eingefrorene Bilder.
 
 - [Websteuerung](websteuerung/) umfasst den Pi-Server, die Arduino-Firmware und Tests.
 - [Polausrichtung](polausrichtung/) wertet Kalibrierungsserien aus.
-- [HALCON](halcon/) enthält Programme zum Sternkatalogabgleich.
 - [Sternfelder](beispiele/sternfelder/) zeigt fünf verkleinerte JPEG-Vorschauen ohne EXIF-Daten.
 
 RAW-Dateien, Standortdaten und Pi-Importe mit lokalen FITS-Indizes bleiben unter

@@ -16,5 +16,6 @@ polausrichtung/sterntest.jpg
 
 # Lokale Kamera- und Pi-Daten
 /data/
+/halcon/
 *.[Cc][Rr]2
 standort.json

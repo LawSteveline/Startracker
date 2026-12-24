@@ -80,8 +80,7 @@ Motor und erfasst keine Bilder. Das Pi-Programm besitzt noch keine an der
 Trackerachse überprüfte Winkelfahrt oder Endschalterfunktion.
 
 Die OpenCV-Implementierung `OpenCVStarDetector.detect` liefert Positionen,
-Helligkeiten und Bildgröße an `solve_stars`; diese Schnittstelle kann später
-durch eine HALCON-Sternerkennung ersetzt werden. Die drei gelösten
+Helligkeiten und Bildgröße an `solve_stars`. Die drei gelösten
 Bildrichtungen werden jeweils zum Aufnahmezeitpunkt in das lokale
 Horizontsystem umgerechnet. Daraus wird die gemeinsame Rotationsachse
 bestimmt und mit dem Himmelspol am Standort verglichen.
