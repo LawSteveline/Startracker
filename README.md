@@ -24,6 +24,10 @@ Aufbaus und keine allgemeingültige Jumpertabelle.
 | ein | ein | aus | Beim zweiten Motor wurden bei 12.800 Impulsen etwa 16 Umdrehungen berichtet. |
 | aus | ein | ein | Beim zweiten Motor genau eine Umdrehung bei 12.800 Impulsen; bei 0,9°/Schritt entsprechend 1/32. |
 
+Am aktuellen 0,9°-Motor wurde später erneut bestätigt, dass 12.800 Impulse
+genau eine Umdrehung der Motorwelle ergeben: effektiv 1/32 Mikroschritt.
+Die jeweilige Jumperstellung muss nach Umbauten erneut geprüft werden.
+
 Die Stromversorgung des Shields und USB müssen vor dem Umstecken von Jumpern
 oder Motoren getrennt werden. Die Mikroschritt-Einstellung muss zum Programm
 passen; vor einer Nachführung daher die Jumperstellung und die Schrittweite
@@ -33,7 +37,9 @@ des jeweiligen Motors überprüfen.
 
 Das auf dem angeschlossenen Nano für die Websteuerung verwendete Programm ist
 `websteuerung/steuerung.ino.cpp`. Es startet mit deaktiviertem Treiber und
-stoppt bei fehlendem Kontakt zur Oberfläche. Die Websteuerung verwendet zwei
+stoppt bei Ausfall der seriellen Verbindung zum Pi. Die Nachführung und
+Aufnahmesequenzen laufen auch nach dem Trennen des Handys weiter; zum Stoppen
+erneut verbinden und den Stoppknopf verwenden. Die Websteuerung verwendet zwei
 Testgeschwindigkeiten. Der langsame Lauf beruht auf den unten beschriebenen
 Annahmen; die tatsächliche Tracker-Übersetzung ist noch nicht bestätigt.
 
@@ -66,3 +72,37 @@ der anschließend eingerichtete Hotspot wurde separat angepasst.
 Die Oberfläche bietet keine eigene Anmeldung und ist für Geräte im LAN und
 Hotspot erreichbar. WLAN-Zugangsdaten, SSH-Schlüssel, heruntergeladene Fotos
 und erzeugte Firmware-Dateien gehören nicht ins Repository.
+
+## Tests und Video
+
+Im Tab „Tests & Video“ lassen sich Kamera-ISO und feste Belichtungszeiten
+laden und mehrfach auswählen. „Testreihe starten“ fotografiert jede
+Kombination einmal, maximal 40 Bilder. Die Kamera muss im manuellen Modus
+sein und ausschließlich RAW speichern; Blende und Nachführung werden nicht
+verändert. Die Dateien bleiben auf der Kamerakarte und werden zusätzlich mit
+`reihe.json` nach `~/startracker/testreihen/<ID>/` kopiert. Die JSON-Datei
+enthält die eingestellten Werte, Kamerapfade und den Zeitpunkt des
+Auslösebefehls; letzterer ist nicht die gemessene Belichtungsmitte. Der Stopp
+wirkt nach dem aktuellen Schritt. Danach stellt das Programm die vorherigen
+ISO- und Zeitwerte wieder her; eine fehlgeschlagene Wiederherstellung wird
+gemeldet. Die Ergebnisse können über die Dateiliste heruntergeladen werden.
+
+„Video starten“ speichert die vorhandene Livevorschau ohne Ton unter
+`~/startracker/videos/<ID>/vorschau.avi`; das Video enthält keine
+Einblendungen der Website. Es wird keine neue Kamera-Videodatei aufgenommen.
+Die AVI-Datei verwendet die mittlere Bildrate; `zeiten.json` enthält die
+einzelnen relativen Bildzeitpunkte. Die maximale Dauer ist zehn Minuten.
+Video und Testreihe laufen auf dem Pi weiter, wenn das Handy die Seite
+verlässt. Eine fortlaufende Auswertung mit Pfeilen ist noch nicht vorhanden;
+der vorhandene Overlay-Modus verwendet einzelne, eingefrorene Bilder.
+
+## Projektstruktur
+
+- [Websteuerung](websteuerung/) umfasst den Pi-Server, die Arduino-Firmware und Tests.
+- [Polausrichtung](polausrichtung/) wertet Kalibrierungsserien aus.
+- [HALCON](halcon/) enthält Programme zum Sternkatalogabgleich.
+- [Sternfelder](beispiele/sternfelder/) zeigt fünf verkleinerte JPEG-Vorschauen ohne EXIF-Daten.
+
+RAW-Dateien, Standortdaten und Pi-Importe mit lokalen FITS-Indizes bleiben unter
+`data/` auf dem jeweiligen Rechner. Für die Auswertung mit Originaldaten
+müssen diese separat bereitgestellt werden. Die Vorschauen ersetzen keine RAW-Dateien.

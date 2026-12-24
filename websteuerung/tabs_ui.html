@@ -1,0 +1,38 @@
+﻿<style>
+.st-nav{gap:7px;overscroll-behavior-x:contain;scrollbar-width:thin}
+.st-nav button{flex:0 0 auto;margin:0;padding:9px 13px;min-height:42px;border:1px solid #395c78;border-radius:11px;color:#cfe2f3;background:#15273d;font-size:14px;white-space:nowrap}
+.st-nav button[aria-selected="true"]{background:#a2e8cc;color:#10273a;border-color:#a2e8cc;font-weight:700}
+.st-section[hidden]{display:none!important}.st-section{scroll-margin-top:135px}.st-section h2{margin-top:0}
+#dockClose{float:right;min-height:38px;margin:0 0 0 6px;padding:7px 10px;font-size:13px}
+#dockFrame[hidden]{display:none}#dockBadge{padding:9px 0;min-height:20px}
+</style>
+<script>
+document.addEventListener('DOMContentLoaded',()=>{
+ const nav=document.querySelector('.st-nav');const sections=Array.from(document.querySelectorAll('body > .st-section'));
+ const byHeading=text=>sections.find(s=>s.querySelector('h2')?.textContent.includes(text));
+ const motor=document.getElementById('motor'), motorTest=byHeading('Motor:'), location=byHeading('Standort und Uhrzeit'), camera=byHeading('Kamera');
+ if(!nav||!motor||!motorTest||!location||!camera)return;
+ const status=document.getElementById('syncDetail');if(status)location.append(status);
+ const panels=[];
+ function panel(key,label,element){element.dataset.tab=key;element.setAttribute('role','tabpanel');panels.push({key,label,element});return element}
+ panel('motor','Motor',motor);panel('camera','Kamera',camera);
+ const groups=[['Letzte Aufnahme','photos','Aufnahmen'],['RAW in voller','raw','RAW-Dateien'],['Drei Bilder','calibration','Kalibrierung'],['Demo: Polausrichtung','demo','Demo-Kalibrierung'],['Polausrichtung auswerten','analysis','Auswertung'],['Fotoserie','series','Fotoserie']];
+ const heads=Array.from(camera.children).filter(n=>n.tagName==='H3');
+ for(const [heading,key,label] of groups){
+   const start=heads.find(h=>h.textContent.startsWith(heading));if(!start)continue;
+   const section=document.createElement('section');section.className='st-section';
+   let node=start;while(node&&!(node!==start&&node.nodeType===1&&node.tagName==='H3')){const next=node.nextSibling;section.append(node);node=next}
+   camera.after(section);panel(key,label,section);
+ }
+ const analysis=panels.find(p=>p.key==='analysis')?.element;const targetHeading=analysis&&Array.from(analysis.children).find(n=>n.tagName==='H4'&&n.textContent.includes('Ziel finden'));
+ if(targetHeading){const target=document.createElement('section');target.className='st-section';let node=targetHeading;while(node){const next=node.nextSibling;target.append(node);node=next}analysis.after(target);panel('targets','Ziele',target)}
+ panel('location','Standort & Zeit',location);panel('motor-test','Motortest',motorTest);
+ nav.replaceChildren();nav.setAttribute('role','tablist');nav.setAttribute('aria-label','Startracker Bereiche');
+ function activate(key,updateUrl){const current=panels.find(p=>p.key===key)||panels[0];for(const p of panels){const selected=p===current;p.element.hidden=!selected;p.button.setAttribute('aria-selected',String(selected));p.button.tabIndex=selected?0:-1}current.button.scrollIntoView({block:'nearest',inline:'nearest'});if(updateUrl){history.replaceState(null,'','#'+current.key);window.scrollTo({top:0,behavior:'auto'})}}
+ for(const p of panels){const button=document.createElement('button');button.type='button';button.textContent=p.label;button.setAttribute('role','tab');button.addEventListener('click',()=>activate(p.key,true));nav.append(button);p.button=button}
+ activate(locationHash(),false);window.addEventListener('hashchange',()=>activate(locationHash(),false));
+ function locationHash(){return decodeURIComponent(window.location.hash.slice(1))}
+ const dock=document.getElementById('alignDock'),frame=document.getElementById('dockFrame'),close=document.getElementById('dockClose');
+ if(dock&&frame&&close){close.setAttribute('aria-expanded','true');close.onclick=()=>{frame.hidden=!frame.hidden;close.textContent=frame.hidden?'Bild ausklappen':'Bild einklappen';close.setAttribute('aria-expanded',String(!frame.hidden))}}
+});
+</script>

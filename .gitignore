@@ -5,5 +5,16 @@ __pycache__/
 websteuerung/*.o
 websteuerung/*.elf
 websteuerung/*.hex
+websteuerung/tests/*.exe
 *private*key*
 startracker_access_key*
+.venv/
+polausrichtung/indizes/
+polausrichtung/bilder/
+polausrichtung/ergebnisse/
+polausrichtung/sterntest.jpg
+
+# Lokale Kamera- und Pi-Daten
+/data/
+*.[Cc][Rr]2
+standort.json

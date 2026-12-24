@@ -1,0 +1,39 @@
+<script>
+document.addEventListener('DOMContentLoaded',()=>{
+ const nav=document.querySelector('.st-nav'); if(!nav)return;
+ const section=document.createElement('section');section.className='st-section';section.hidden=true;section.setAttribute('role','tabpanel');
+ section.innerHTML=`<h2>Tests &amp; Video</h2>
+ <h3>ISO und Belichtungszeit vergleichen</h3>
+ <p>Alle gewählten Kombinationen werden als RAW auf der Kamerakarte gespeichert und auf den Pi kopiert. Blende und Nachführung bleiben wie eingestellt. Kamera auf M, Objektiv auf MF und Bildformat auf RAW stellen.</p>
+ <button type="button" id="expLoad">Kamerawerte laden</button>
+ <p><label>ISO (mehrere auswählen)<br><select multiple id="expIso" size="6"></select></label></p>
+ <p><label>Belichtungszeit (mehrere auswählen)<br><select multiple id="expSpeed" size="6"></select></label></p>
+ <p>Am Handy mehrere Werte antippen. Höchstens 40 Kombinationen.</p>
+ <button type="button" id="expStart">Testreihe starten</button><button type="button" id="expStop">Testreihe stoppen</button>
+ <p id="expStatus">Bereit</p>
+ <h3>Livevorschau aufnehmen</h3>
+ <p>Speichert die Kamera-Vorschau als MJPEG-AVI, ohne Ton. Die Bildrate im Video ist ein Mittelwert; genaue Einzelbildzeiten stehen in der JSON-Datei. Einblendungen der Webseite werden nicht mitgeschnitten.</p>
+ <button type="button" id="expLiveToggle">Livebild anzeigen</button><p><img id="expLive" alt="Kamera-Livebild" style="display:none;width:100%;max-width:900px"></p>
+ <label>Maximale Dauer in Sekunden <input id="expSeconds" type="number" min="1" max="600" value="60"></label>
+ <p><button type="button" id="videoStart">Video starten</button><button type="button" id="videoStop">Video stoppen</button></p>
+ <p id="videoStatus">Bereit</p>
+ <h3>Gespeicherte Testdaten</h3><button type="button" id="expFiles">Liste aktualisieren</button><div id="expList"></div>`;
+ document.body.append(section);
+ const button=document.createElement('button');button.type='button';button.textContent='Tests & Video';button.setAttribute('role','tab');button.setAttribute('aria-selected','false');nav.append(button);
+ nav.addEventListener('click',e=>{if(e.target!==button){section.hidden=true;button.setAttribute('aria-selected','false')}});
+ button.onclick=()=>{document.querySelectorAll('body > .st-section').forEach(x=>x.hidden=true);section.hidden=false;nav.querySelectorAll('button').forEach(x=>x.setAttribute('aria-selected',String(x===button)));history.replaceState(null,'','#tests');window.scrollTo(0,0);refreshFiles()};
+ const show=(id,text)=>document.getElementById(id).textContent=text;
+ async function request(url,body){let r=await fetch(url,body===undefined?{cache:'no-store'}:{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});let d=await r.json();if(!r.ok)throw Error(d.error||'Anfrage fehlgeschlagen');return d}
+ document.getElementById('expLoad').onclick=async()=>{try{show('expStatus','Kameraeinstellungen werden geladen …');const d=await request('/camera/settings');for(const [id,key] of [['expIso','iso'],['expSpeed','shutterspeed']]){let el=document.getElementById(id);el.replaceChildren();for(const value of d[key].choices){if(key==='iso'&&!/^\d+$/.test(value))continue;if(key==='shutterspeed'&&!/^(\d+\/\d+|\d+(?:\.\d+)?)$/.test(value))continue;let o=document.createElement('option');o.value=value;o.textContent=value;o.selected=value===d[key].current;el.append(o)}}show('expStatus','Werte geladen. Wähle ISO und Belichtungszeiten.')}catch(e){show('expStatus',e.message)}};
+ document.getElementById('expStart').onclick=async()=>{try{let vals=id=>Array.from(document.getElementById(id).selectedOptions,x=>x.value);await request('/experiments/test/start',{isos:vals('expIso'),speeds:vals('expSpeed')});show('expStatus','Testreihe startet …')}catch(e){show('expStatus',e.message)}};
+ document.getElementById('expStop').onclick=async()=>{try{await request('/experiments/test/stop',{});show('expStatus','Stop nach dem aktuellen Schritt angefordert')}catch(e){show('expStatus',e.message)}};
+ const liveImage=document.getElementById('expLive'),liveButton=document.getElementById('expLiveToggle');
+ function displayLive(on){liveImage.style.display=on?'block':'none';if(on)liveImage.src='/camera/live?experiment='+Date.now();else liveImage.removeAttribute('src');liveButton.textContent=on?'Livebild ausblenden':'Livebild anzeigen'}
+ liveButton.onclick=()=>displayLive(liveImage.style.display==='none');
+ document.getElementById('videoStart').onclick=async()=>{try{await request('/experiments/video/start',{seconds:Number(document.getElementById('expSeconds').value)});displayLive(true);show('videoStatus','Video startet …')}catch(e){show('videoStatus',e.message)}};
+ document.getElementById('videoStop').onclick=async()=>{try{await request('/experiments/video/stop',{});show('videoStatus','Video wird abgeschlossen …')}catch(e){show('videoStatus',e.message)}};
+ async function refreshFiles(){try{const d=await request('/experiments/files'),root=document.getElementById('expList');root.replaceChildren();for(const kind of ['testreihen','videos'])for(const group of d[kind]){let p=document.createElement('p');p.append(document.createTextNode((kind==='videos'?'Video ':'Testreihe ')+group.id+': '));for(const name of group.files){let a=document.createElement('a');a.textContent=name;a.href='/experiments/file?'+new URLSearchParams({kind,id:group.id,name});p.append(a,document.createTextNode(' '))}root.append(p)}if(!root.children.length)root.textContent='Noch keine Testdaten vorhanden.'}catch(e){show('expList',e.message)}}
+ document.getElementById('expFiles').onclick=refreshFiles;
+ let wasActive=false;async function poll(){try{const d=await request('/experiments/status');if(d.series.test_id)show('expStatus',d.series.message+' · '+d.series.done+'/'+d.series.total);show('videoStatus',d.video.message+' · '+d.video.frames+' Bilder · '+d.video.duration+' s');let active=d.video.active||(d.series.test_id&&d.series.active);if(wasActive&&!active)refreshFiles();wasActive=active}catch(e){}setTimeout(poll,1500)}poll();
+});
+</script>

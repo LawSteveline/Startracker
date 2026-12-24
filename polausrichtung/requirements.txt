@@ -1,0 +1,6 @@
+opencv-python==5.1.0.95
+numpy==2.5.5
+rawpy==0.28.0
+Pillow==13.0.0
+astropy==8.0.3
+astrometry-net-engine==1.0.0

@@ -1,0 +1,54 @@
+<style>
+#syncResult,#overlayStatus{padding:10px 12px;border-radius:10px;background:#1b334d;border:1px solid #395c78;white-space:pre-line;font-size:14px}
+#overlaySvg{position:absolute;z-index:10;pointer-events:none;overflow:visible}#overlayTools{padding:6px 0;line-height:1.4;font-size:13px}#overlayTools select{min-height:36px;padding:4px;font-size:13px}#overlayTools button{min-height:36px;padding:5px 8px;font-size:13px;margin:2px}
+#demoPlot,.demoButtons,#demoText,button[onclick="demoSelect()"]{display:none!important}
+</style>
+<script>
+async function manualPhoneSync(){const b=document.getElementById('timeSyncButton'),s=document.getElementById('syncResult');b.disabled=true;b.textContent='Wird übertragen …';try{await syncPhone();let r=await fetch('/context',{cache:'no-store'});if(!r.ok)throw Error('Keine Bestätigung vom Pi');let d=await r.json();if(d.zeit_utc_ms===null||d.referenz_alter_s===null||d.referenz_alter_s>10)throw Error('Zeitreferenz nicht bestätigt');s.textContent='Zeit am Pi angekommen: '+new Date(d.zeit_utc_ms).toLocaleTimeString('de-DE')+' · der Pi zählt selbst weiter.';b.textContent='✓ Zeit übertragen'}catch(e){b.textContent='Zeit erneut übertragen';s.textContent='Übertragung fehlgeschlagen: '+e.message}finally{b.disabled=false}}
+let overlayResult=null,overlayGroup=null,overlayType=null,overlayJobId=null,overlayPending=false,overlayStarting=false,overlayEpoch=0,overlayImage=null;
+function overlayCancel(){overlayPending=false;overlayEpoch++}
+function overlayWatch(group,type,id){overlayCancel();overlayGroup=group;overlayType=type;overlayJobId=id;overlayImage=type==='demo'?document.getElementById('demoImage').value:null;overlayPending=true;overlayPoll(overlayEpoch)}
+async function overlayStart(type,mode='polar'){
+ const dock=document.getElementById('alignDock'),frame=document.getElementById('dockFrame'),status=document.getElementById('overlayStatus');
+ dock.hidden=false;frame.hidden=false;document.getElementById('dockClose').textContent='Bild einklappen';document.getElementById('dockClose').setAttribute('aria-expanded','true');document.getElementById('overlayMode').value=mode;
+ if(overlayStarting){status.textContent='Die Anfrage wird bereits gestartet …';return}
+ if(overlayPending){status.textContent='Die Auswertung läuft bereits. Das Ergebnis erscheint automatisch im Bild.';return}
+ overlayStarting=true;
+ try{
+  const group=type==='demo'?document.getElementById('demoGroup').value:document.getElementById('astroGroup').value;
+  const image=document.getElementById('demoImage').value;
+  if(!group)throw Error('Zuerst eine ausgewertete Kalibriergruppe auswählen');
+  if(type==='demo'){
+   demoPhoto();
+   const current=await (await fetch('/overlay/status',{cache:'no-store'})).json();
+   if(current.typ==='demo'&&current.gruppe===group&&current.bild===image&&(current.busy||current.result)){
+    status.textContent=current.busy?'Auswertung läuft bereits …':'Vorhandenes Ergebnis wird angezeigt …';overlayWatch(group,type,current.id);return;
+   }
+  }
+  overlayResult=null;document.getElementById('overlaySvg').style.display='none';status.textContent='Bild wird vermessen …';
+  const r=await fetch('/overlay/'+type,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({gruppe:group,bild:image})});
+  const d=await r.json();if(!r.ok)throw Error(d.error||'Start fehlgeschlagen');overlayWatch(group,type,d.id);
+ }catch(e){status.textContent=e.message}finally{overlayStarting=false}
+}
+async function overlayPoll(epoch){
+ if(!overlayPending||epoch!==overlayEpoch)return;
+ try{
+  const r=await fetch('/overlay/status',{cache:'no-store'}),d=await r.json();if(!overlayPending||epoch!==overlayEpoch)return;
+  const status=document.getElementById('overlayStatus');status.textContent=d.message;
+  if(d.gruppe!==overlayGroup||d.typ!==overlayType||d.id!==overlayJobId){overlayCancel();status.textContent='Die Bildauswertung wurde durch eine andere Anfrage ersetzt.';return}
+  if(d.busy){setTimeout(()=>overlayPoll(epoch),1500);return}
+  overlayPending=false;if(!d.result)return;
+  if(d.typ==='demo'&&(document.getElementById('demoGroup').value!==d.gruppe||document.getElementById('demoImage').value!==d.result.bild)){status.textContent='Bild wurde gewechselt – bitte das gewünschte Bild erneut auswählen.';return}
+  overlayResult=d.result;
+  if(d.typ==='live'){
+   const img=document.getElementById('overlaySnapshot');img.onload=overlayDraw;img.src='/overlay/live-image?id='+encodeURIComponent(d.id);img.style.display='block';document.getElementById('preview').style.display='none';document.getElementById('demoPhoto').style.display='none';document.getElementById('alignDock').hidden=false;document.getElementById('dockFrame').hidden=false;document.getElementById('dockBadge').textContent='AUSGEWERTETES LIVE-EINZELBILD · eingefroren';
+  }
+  document.getElementById('overlayTools').hidden=false;overlayDraw();
+ }catch(e){if(!overlayPending||epoch!==overlayEpoch)return;document.getElementById('overlayStatus').textContent='Verbindung unterbrochen – erneuter Versuch …';setTimeout(()=>overlayPoll(epoch),3000)}
+}
+function overlayDraw(){let svg=document.getElementById('overlaySvg');if(!overlayResult){svg.style.display='none';return}let img=document.getElementById(overlayType==='live'?'overlaySnapshot':'demoPhoto');if(!img.complete||!img.naturalWidth){document.getElementById('overlayStatus').textContent='Ergebnis bereit – Bild wird geladen …';return}let choice=document.getElementById('overlayMode').value,p=overlayResult.punkte[choice],status=document.getElementById('overlayStatus');if(!p||p.x===null||p.y===null||p.richtung_ungefaehr){svg.style.display='none';status.textContent='Ziel zu weit außerhalb des Bildfelds; keine verlässliche Bildrichtung.';return}let rect=img.getBoundingClientRect(),parent=document.getElementById('dockFrame').getBoundingClientRect();Object.assign(svg.style,{left:(rect.left-parent.left)+'px',top:(rect.top-parent.top)+'px',width:rect.width+'px',height:rect.height+'px',display:'block'});let dx=p.x-.5,dy=p.y-.5,t=1;if(Math.abs(dx)>0)t=Math.min(t,.46/Math.abs(dx));if(Math.abs(dy)>0)t=Math.min(t,.46/Math.abs(dy));let x=500+1000*dx*t,y=500+1000*dy*t;document.getElementById('overlayLine').setAttribute('x2',x);document.getElementById('overlayLine').setAttribute('y2',y);document.getElementById('overlayPoint').setAttribute('cx',x);document.getElementById('overlayPoint').setAttribute('cy',y);status.textContent=(overlayType==='live'?'Ausgewertete Momentaufnahme, nicht fortlaufend. ':'Gespeichertes Demobild. ')+(p.sichtbar?'Punkt im Bild.':'Pfeil zum Bildrand: Ziel außerhalb des Bildes.')+' Abstand von der Bildmitte: '+p.abstand_grad.toFixed(2)+'°. Polkorrektur vorläufig; keine validierte Live-Verfolgung.'}
+function overlayTargetLive(){overlayStart('live',document.getElementById('astroTarget').value)}
+function overlayTargetChanged(value){let select=document.getElementById('overlayMode');if(select){select.value=value;overlayDraw()}}
+function overlayLiveReturn(){overlayCancel();overlayResult=null;document.getElementById('overlaySvg').style.display='none';document.getElementById('overlaySnapshot').style.display='none';document.getElementById('demoPhoto').style.display='none';document.getElementById('preview').style.display='block';document.getElementById('dockBadge').textContent='LIVE · ohne Ausrichtungspfeile';if(!previewOn)togglePreview()}
+document.addEventListener('DOMContentLoaded',()=>{manualPhoneSync();let frame=document.getElementById('dockFrame');let snap=document.createElement('img');snap.id='overlaySnapshot';snap.style.display='none';snap.alt='Vermessene Momentaufnahme';frame.append(snap);let svg=document.createElementNS('http://www.w3.org/2000/svg','svg');svg.id='overlaySvg';svg.setAttribute('viewBox','0 0 1000 1000');svg.setAttribute('preserveAspectRatio','none');svg.innerHTML='<defs><marker id="markTip" markerWidth="10" markerHeight="10" refX="8" refY="3" orient="auto"><path d="M0 0 L0 6 L9 3 Z" fill="#ffdf62"/></marker></defs><circle cx="500" cy="500" r="18" fill="none" stroke="white" stroke-width="8"/><line id="overlayLine" x1="500" y1="500" x2="500" y2="500" stroke="#ffdf62" stroke-width="9" marker-end="url(#markTip)"/><circle id="overlayPoint" cx="500" cy="500" r="22" fill="none" stroke="#ffdf62" stroke-width="9"/>';svg.style.display='none';frame.append(svg);let tools=document.createElement('div');tools.id='overlayTools';tools.hidden=true;tools.innerHTML='<label>Anzeige <select id="overlayMode" onchange="overlayDraw()"><option value="polar">Polausrichtung</option><option value="m42">Orionnebel M42</option><option value="m31">Andromeda M31</option></select></label> <button type="button" onclick="overlayLiveReturn()">Zurück zum Livebild</button>';frame.after(tools);tools.after(document.getElementById('overlayStatus'));document.getElementById('demoPhoto').addEventListener('load',overlayDraw);const original=demoPhoto;demoPhoto=function(){const same=overlayType==='demo'&&overlayGroup===document.getElementById('demoGroup').value&&overlayImage===document.getElementById('demoImage').value;if(!same){overlayCancel();overlayResult=null;svg.style.display='none'}snap.style.display='none';original()};let live=togglePreview;togglePreview=function(){overlayCancel();overlayResult=null;svg.style.display='none';snap.style.display='none';return live()};window.addEventListener('resize',overlayDraw)});
+</script>

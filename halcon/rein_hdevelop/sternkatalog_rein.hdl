@@ -1,0 +1,426 @@
+* REINES HDEVELOP: CR2-VORSCHAU, STERNSUCHE, KATALOG UND ABGLEICH
+* Siehe README.md: Kein vollstaendiges RAW-Demosaicing; grobe Himmelsposition erforderlich.
+* JPEG-Vorschau aus IFD0 einer Canon-CR2 entnehmen; kein RAW-Demosaicing.
+* EINSTELLUNGEN: Bild, Katalog und grobe Himmelsposition hier aendern.
+BildDatei := 'C:/Daten/04_Projekte/2026_11_Sternennachführer/EigeneProgrammierung/Startracker/data/pi-import-20261218-171844/kalibrierungen/1797372338944676632/01__X1B1065.CR2'
+IndexDatei := 'C:/Daten/04_Projekte/2026_11_Sternennachführer/EigeneProgrammierung/Startracker/data/pi-import-20261218-171844/astro/indizes/index-4115.fits'
+RA0Deg := 83.1
+DEC0Deg := -6.5
+SuchradiusDeg := 9.0
+Success := 0
+BestCount := 0
+RaDeg := []
+DecDeg := []
+count_seconds (ZeitStart)
+set_system ('filename_encoding', 'utf8')
+
+tuple_environment ('TEMP', TempDir)
+VorschauDatei := TempDir+'/startracker_halcon_rein_vorschau.jpg'
+open_file (BildDatei, 'input_binary', CR2Handle)
+fread_bytes (CR2Handle, 8388608, CR2Bytes, DateiEnde)
+close_file (CR2Handle)
+if (|CR2Bytes| < 32)
+    throw ('CR2-Datei zu kurz oder nicht lesbar')
+endif
+if (CR2Bytes[0] != 73 or CR2Bytes[1] != 73 or CR2Bytes[2] != 42 or CR2Bytes[3] != 0)
+    throw ('Nur little-endian Canon-CR2/TIFF mit eingebetteter JPEG-Vorschau unterstuetzt')
+endif
+IFD := CR2Bytes[4]+256*CR2Bytes[5]+65536*CR2Bytes[6]+16777216*CR2Bytes[7]
+if (IFD < 8 or IFD+2 >= |CR2Bytes|)
+    throw ('Ungueltige CR2-Verzeichnisposition')
+endif
+N := CR2Bytes[IFD]+256*CR2Bytes[IFD+1]
+if (N < 1 or N > 1024 or IFD+2+12*N > |CR2Bytes|)
+    throw ('Ungueltiges CR2-Verzeichnis')
+endif
+JpegOffset := -1
+JpegLaenge := -1
+Kompression := -1
+for I := 0 to N-1 by 1
+    Pos := IFD+2+12*I
+    Tag := CR2Bytes[Pos]+256*CR2Bytes[Pos+1]
+    Typ := CR2Bytes[Pos+2]+256*CR2Bytes[Pos+3]
+    Anzahl := CR2Bytes[Pos+4]+256*CR2Bytes[Pos+5]+65536*CR2Bytes[Pos+6]+16777216*CR2Bytes[Pos+7]
+    Wert := CR2Bytes[Pos+8]+256*CR2Bytes[Pos+9]+65536*CR2Bytes[Pos+10]+16777216*CR2Bytes[Pos+11]
+    if (Tag == 259 and Typ == 3 and Anzahl == 1)
+        Kompression := CR2Bytes[Pos+8]+256*CR2Bytes[Pos+9]
+    endif
+    if (Tag == 273 and Typ == 4 and Anzahl == 1)
+        JpegOffset := Wert
+    endif
+    if (Tag == 279 and Typ == 4 and Anzahl == 1)
+        JpegLaenge := Wert
+    endif
+endfor
+if (Kompression != 6 or JpegOffset < 0 or JpegLaenge < 1000 or JpegOffset+JpegLaenge > |CR2Bytes|)
+    throw ('Keine passende JPEG-Vorschau in den ersten 8 MiB der CR2 gefunden')
+endif
+if (CR2Bytes[JpegOffset] != 255 or CR2Bytes[JpegOffset+1] != 216)
+    throw ('CR2-Vorschaudaten sind kein JPEG')
+endif
+open_file (VorschauDatei, 'output_binary', VorschauHandle)
+fwrite_bytes (VorschauHandle, CR2Bytes[JpegOffset:JpegOffset+JpegLaenge-1], BytesWritten)
+close_file (VorschauHandle)
+if (BytesWritten != JpegLaenge)
+    throw ('Vorschau konnte nicht vollstaendig geschrieben werden')
+endif
+read_image (Image, VorschauDatei)
+get_image_size (Image, Width, Height)
+Ok := Width > 0 and Height > 0
+count_seconds (ZeitNachBild)
+
+rgb1_to_gray (Image, Grau)
+mean_image (Grau, Hintergrund, 61, 61)
+sub_image (Grau, Hintergrund, Signal, 1, 0)
+threshold (Signal, HellePunkte, 9, 255)
+connection (HellePunkte, Regionen)
+select_shape (Regionen, KleineRegionen, ['area','width','height'], 'and', [2,1,1], [300,35,35])
+count_obj (KleineRegionen, Anzahl)
+area_center_gray (KleineRegionen, Signal, Helligkeit, Zeile, Spalte)
+tuple_sort_index (Helligkeit, Sortiert)
+tuple_inverse (Sortiert, HellsteZuerst)
+MaxSterne := min2(30,|HellsteZuerst|)
+if (MaxSterne < 8)
+    throw ('Zu wenige moegliche Sterne gefunden')
+endif
+Auswahl := HellsteZuerst[0:MaxSterne-1]
+ImgX := Spalte[Auswahl]
+ImgY := Zeile[Auswahl]
+count_seconds (ZeitNachSternsuche)
+
+
+* Nur das gepruefte Astrometry-Indexformat 4115 (SKDT, little endian).
+set_system ('filename_encoding', 'utf8')
+
+open_file (IndexDatei, 'input_binary', H)
+fread_bytes (H, 4000000, Bytes, EOF)
+close_file (H)
+tuple_ords ('kdtree_data_stars', Marker)
+tuple_find (Bytes, Marker[0], Starts)
+MarkerPos := -1
+for I := 0 to |Starts|-1 by 1
+    S := Starts[I]
+    if (S >= 0 and S+|Marker| <= |Bytes|)
+        tuple_equal (Bytes[S:S+|Marker|-1], Marker, Gleich)
+        if (Gleich)
+            MarkerPos := S
+            break
+        endif
+    endif
+endfor
+if (MarkerPos < 0)
+    throw ('Stern-Datenbereich im FITS-Index nicht gefunden')
+endif
+HeaderStart := (MarkerPos / 2880)*2880
+Naxis1 := -1
+Naxis2 := -1
+DataStart := -1
+for CardNo := 0 to 999 by 1
+    C := HeaderStart+80*CardNo
+    if (C+79 >= |Bytes|)
+        throw ('Unvollstaendiger FITS-Header')
+    endif
+    tuple_chr (Bytes[C:C+79], Chars)
+    tuple_join (Chars, '', Card)
+    tuple_substr (Card, 0, 7, Key)
+    if (Key == 'NAXIS1  ')
+        tuple_split (Card, ' =/', Parts)
+        Naxis1 := number(Parts[1])
+    elseif (Key == 'NAXIS2  ')
+        tuple_split (Card, ' =/', Parts)
+        Naxis2 := number(Parts[1])
+    elseif (Key == 'END     ')
+        DataStart := ((C+80+2879)/2880)*2880
+        break
+    endif
+endfor
+if (DataStart < 0 or Naxis1 != 12 or Naxis2 < 3 or DataStart+Naxis1*Naxis2 > |Bytes|)
+    throw ('Nicht unterstuetztes oder unvollstaendiges Katalogformat')
+endif
+tuple_gen_sequence (0, Naxis2-1, 1, Rows)
+Positions := Rows*12+DataStart
+tuple_select (Bytes, Positions+0, B0)
+tuple_select (Bytes, Positions+1, B1)
+tuple_select (Bytes, Positions+2, B2)
+tuple_select (Bytes, Positions+3, B3)
+tuple_select (Bytes, Positions+4, B4)
+tuple_select (Bytes, Positions+5, B5)
+tuple_select (Bytes, Positions+6, B6)
+tuple_select (Bytes, Positions+7, B7)
+tuple_select (Bytes, Positions+8, B8)
+tuple_select (Bytes, Positions+9, B9)
+tuple_select (Bytes, Positions+10, B10)
+tuple_select (Bytes, Positions+11, B11)
+X := -1.0+(B0+256.0*B1+65536.0*B2+16777216.0*B3)/2147483647.5
+Y := -1.0+(B4+256.0*B5+65536.0*B6+16777216.0*B7)/2147483647.5
+Z := -1.0+(B8+256.0*B9+65536.0*B10+16777216.0*B11)/2147483647.5
+Fehler := max(abs(sqrt(X*X+Y*Y+Z*Z)-1.0))
+if (Fehler > 0.00001)
+    throw ('Katalogdaten sind keine gueltigen Stern-Einheitsvektoren')
+endif
+RA := deg(atan2(Y,X))
+DEC := deg(asin(Z))
+
+
+* Nur Sterne im grob angegebenen Himmelsgebiet verwenden.
+
+
+
+if (RA0Deg < 0 or RA0Deg >= 360 or DEC0Deg <= -90 or DEC0Deg >= 90 or SuchradiusDeg <= 0 or SuchradiusDeg > 20)
+    throw ('Suchzentrum oder Suchradius ungueltig')
+endif
+RA0 := rad(RA0Deg)
+DEC0 := rad(DEC0Deg)
+RaRad := rad(RA)
+DecRad := rad(DEC)
+DeltaRa := RaRad-RA0
+CosAbstand := sin(DEC0)*sin(DecRad)+cos(DEC0)*cos(DecRad)*cos(DeltaRa)
+tuple_find (CosAbstand [>=] cos(rad(SuchradiusDeg)), 1, SterneImGebiet)
+if (SterneImGebiet[0] < 0 or |SterneImGebiet| < 3 or |SterneImGebiet| > 250)
+    throw ('Suchgebiet enthaelt zu wenige oder mehr als 250 Katalogsterne')
+endif
+CatRa := RA[SterneImGebiet]
+CatRa := CatRa+(CatRa [<] 0)*360
+CatDec := DEC[SterneImGebiet]
+Delta := DeltaRa[SterneImGebiet]
+Dek := DecRad[SterneImGebiet]
+Nenner := CosAbstand[SterneImGebiet]
+CatX := deg(cos(Dek)*sin(Delta)/Nenner)
+CatY := deg((cos(DEC0)*sin(Dek)-sin(DEC0)*cos(Dek)*cos(Delta))/Nenner)
+Parameters := [Width,Height,RA0Deg,DEC0Deg]
+NumCat := |CatX|
+NumImg := |ImgX|
+if (NumImg != |ImgY| or NumCat != |CatY| or NumCat != |CatRa| or NumCat != |CatDec| or |Parameters| != 4)
+    throw ('Eingabedateien sind unvollstaendig oder passen nicht zusammen. Vorbereitung erneut ausfuehren.')
+endif
+if (NumCat < 3 or NumImg < 3)
+    throw ('Zu wenige Sterne fuer Katalogabgleich')
+endif
+* Dreiecksverhaeltnisse und Endpunkte der laengsten Seite vorberechnen.
+count_seconds (ZeitNachKatalog)
+MaxTriangles := NumCat * (NumCat-1) * (NumCat-2) / 6
+tuple_gen_const (MaxTriangles, 0, CatR1)
+tuple_gen_const (MaxTriangles, 0, CatR2)
+tuple_gen_const (MaxTriangles, 0, CatA)
+tuple_gen_const (MaxTriangles, 0, CatB)
+NumTri := 0
+* Drittes Dreieckseck blockweise verarbeiten; Reihenfolge und Grenzwerte bleiben gleich.
+for I := 0 to NumCat-3 by 1
+    for J := I+1 to NumCat-2 by 1
+        tuple_gen_sequence (J+1, NumCat-1, 1, KValues)
+        D01 := sqrt((CatX[I]-CatX[J])*(CatX[I]-CatX[J])+(CatY[I]-CatY[J])*(CatY[I]-CatY[J]))
+        D02 := sqrt((CatX[I]-CatX[KValues])*(CatX[I]-CatX[KValues])+(CatY[I]-CatY[KValues])*(CatY[I]-CatY[KValues]))
+        D12 := sqrt((CatX[J]-CatX[KValues])*(CatX[J]-CatX[KValues])+(CatY[J]-CatY[KValues])*(CatY[J]-CatY[KValues]))
+        Is01 := (D02 [<=] D01)*(D12 [<=] D01)
+        Is02 := (1-Is01)*(D12 [<=] D02)
+        Is12 := 1-Is01-Is02
+        LongSides := D01*Is01+D02*Is02+D12*Is12
+        ShortA := D02*Is01+D01*Is02+D01*Is12
+        ShortB := D12*Is01+D12*Is02+D02*Is12
+        EndsA := I*Is01+I*Is02+J*Is12
+        EndsB := J*Is01+KValues*Is02+KValues*Is12
+        Swap := ShortA [>] ShortB
+        NewA := EndsA*(1-Swap)+EndsB*Swap
+        NewB := EndsB*(1-Swap)+EndsA*Swap
+        tuple_find (LongSides [>] 0.1, 1, Valid)
+        if (Valid[0] >= 0)
+            VLong := LongSides[Valid]
+            VShortA := ShortA[Valid]
+            VShortB := ShortB[Valid]
+            VR1 := min2(VShortA,VShortB)/VLong
+            VR2 := max2(VShortA,VShortB)/VLong
+            VA := NewA[Valid]
+            VB := NewB[Valid]
+            NNew := |Valid|
+            tuple_gen_sequence (NumTri, NumTri+NNew-1, 1, Indices)
+            CatR1[Indices] := VR1
+            CatR2[Indices] := VR2
+            CatA[Indices] := VA
+            CatB[Indices] := VB
+            NumTri := NumTri+NNew
+        endif
+    endfor
+endfor
+if (NumTri == 0)
+    throw ('Keine gueltigen Katalogdreiecke. Suchgebiet und Daten pruefen.')
+endif
+CatR1 := CatR1[0:NumTri-1]
+CatR2 := CatR2[0:NumTri-1]
+CatA := CatA[0:NumTri-1]
+CatB := CatB[0:NumTri-1]
+* Wir verwenden die 14 hellsten Bildpunkte fuer Dreiecksvorschlaege.
+count_seconds (ZeitNachDreiecken)
+SeedCount := min2(NumImg,14)
+BestCount := 0
+BestRms := 1.0e30
+BestTransform := []
+BestImageIds := []
+BestCatIds := []
+BestMirror := 0
+Tolerance := 0.004
+MaxError := 24.0
+for I := 0 to SeedCount-3 by 1
+    for J := I+1 to SeedCount-2 by 1
+        for K := J+1 to SeedCount-1 by 1
+            D01 := sqrt((ImgX[I]-ImgX[J])*(ImgX[I]-ImgX[J])+(ImgY[I]-ImgY[J])*(ImgY[I]-ImgY[J]))
+            D02 := sqrt((ImgX[I]-ImgX[K])*(ImgX[I]-ImgX[K])+(ImgY[I]-ImgY[K])*(ImgY[I]-ImgY[K]))
+            D12 := sqrt((ImgX[J]-ImgX[K])*(ImgX[J]-ImgX[K])+(ImgY[J]-ImgY[K])*(ImgY[J]-ImgY[K]))
+            if (D01 >= D02 and D01 >= D12)
+                A := I
+                B := J
+                ShortA := D02
+                ShortB := D12
+                Long := D01
+            elseif (D02 >= D01 and D02 >= D12)
+                A := I
+                B := K
+                ShortA := D01
+                ShortB := D12
+                Long := D02
+            else
+                A := J
+                B := K
+                ShortA := D01
+                ShortB := D02
+                Long := D12
+            endif
+            if (Long < 80)
+                continue
+            endif
+            if (ShortA > ShortB)
+                Tmp := A
+                A := B
+                B := Tmp
+            endif
+            Ratio1 := min2(ShortA,ShortB)/Long
+            Ratio2 := max2(ShortA,ShortB)/Long
+            tuple_find ((abs(CatR1-Ratio1) [<] Tolerance) * (abs(CatR2-Ratio2) [<] Tolerance), 1, Hits)
+            if (Hits[0] < 0)
+                continue
+            endif
+            for H := 0 to |Hits|-1 by 1
+                CA := CatA[Hits[H]]
+                CB := CatB[Hits[H]]
+                for Mirror := -1 to 1 by 2
+                    SX := CatX[CB]-CatX[CA]
+                    SY := Mirror*(CatY[CB]-CatY[CA])
+                    Den := SX*SX+SY*SY
+                    UX := ImgX[B]-ImgX[A]
+                    UY := ImgY[B]-ImgY[A]
+                    AA := (UX*SX+UY*SY)/Den
+                    BB := (UY*SX-UX*SY)/Den
+                    Scale := sqrt(AA*AA+BB*BB)
+                    if (Scale < 100 or Scale > 3000)
+                        continue
+                    endif
+                    TX := ImgX[A]-AA*CatX[CA]+BB*Mirror*CatY[CA]
+                    TY := ImgY[A]-BB*CatX[CA]-AA*Mirror*CatY[CA]
+                    ProjectX := AA*CatX-BB*Mirror*CatY+TX
+                    ProjectY := BB*CatX+AA*Mirror*CatY+TY
+                    MatchedImage := []
+                    MatchedCat := []
+                    SumError := 0.0
+                    for P := 0 to NumImg-1 by 1
+                        Dist2 := (ProjectX-ImgX[P])*(ProjectX-ImgX[P])+(ProjectY-ImgY[P])*(ProjectY-ImgY[P])
+                        MinDist2 := min(Dist2)
+                        if (MinDist2 < MaxError*MaxError)
+                            tuple_find_first (Dist2, MinDist2, Nearest)
+                            tuple_find_first (MatchedCat, Nearest, Already)
+                            if (Already < 0)
+                                MatchedImage := [MatchedImage,P]
+                                MatchedCat := [MatchedCat,Nearest]
+                                SumError := SumError+MinDist2
+                            endif
+                        endif
+                    endfor
+                    Count := |MatchedImage|
+                    if (Count >= 8)
+                        RMS := sqrt(SumError/Count)
+                        if (Count > BestCount or (Count == BestCount and RMS < BestRms))
+                            BestCount := Count
+                            BestRms := RMS
+                            BestTransform := [AA,BB,TX,TY]
+                            BestImageIds := MatchedImage
+                            BestCatIds := MatchedCat
+                            BestMirror := Mirror
+                        endif
+                    endif
+                    if (BestCount >= 20)
+                        break
+                    endif
+                endfor
+                if (BestCount >= 20)
+                    break
+                endif
+            endfor
+            if (BestCount >= 20)
+                break
+            endif
+        endfor
+        if (BestCount >= 20)
+            break
+        endif
+    endfor
+    if (BestCount >= 20)
+        break
+    endif
+endfor
+count_seconds (ZeitNachAbgleich)
+Success := BestCount >= 8
+if (Success)
+    * Erneutes Anpassen der Aehnlichkeitstransformation mit allen Paaren.
+    vector_to_similarity (CatX[BestCatIds], BestMirror*CatY[BestCatIds], ImgX[BestImageIds], ImgY[BestImageIds], RefinedMatrix)
+    affine_trans_point_2d (RefinedMatrix, CatX[BestCatIds], BestMirror*CatY[BestCatIds], RefinedX, RefinedY)
+    RefinedRms := sqrt(sum((RefinedX-ImgX[BestImageIds])*(RefinedX-ImgX[BestImageIds])+(RefinedY-ImgY[BestImageIds])*(RefinedY-ImgY[BestImageIds]))/BestCount)
+    hom_mat2d_invert (RefinedMatrix, InverseMatrix)
+    affine_trans_point_2d (InverseMatrix, Parameters[0]/2.0, Parameters[1]/2.0, CenterX, CenterYMirrored)
+    CenterY := BestMirror*CenterYMirrored
+    * Rueckprojektion der Tangentialebene auf Rektaszension/Deklination.
+    Xi := rad(CenterX)
+    Eta := rad(CenterY)
+    Ra0 := rad(Parameters[2])
+    Dec0 := rad(Parameters[3])
+    Rho := sqrt(Xi*Xi+Eta*Eta)
+    if (Rho < 1.0e-12)
+        RaDeg := Parameters[2]
+        DecDeg := Parameters[3]
+    else
+        C := atan(Rho)
+        DecRad := asin(cos(C)*sin(Dec0)+Eta*sin(C)*cos(Dec0)/Rho)
+        RaRad := Ra0+atan2(Xi*sin(C),Rho*cos(Dec0)*cos(C)-Eta*sin(Dec0)*sin(C))
+        RaDeg := deg(RaRad)
+        if (RaDeg < 0)
+            RaDeg := RaDeg+360
+        endif
+        if (RaDeg >= 360)
+            RaDeg := RaDeg-360
+        endif
+        DecDeg := deg(DecRad)
+    endif
+    if (RefinedRms > 20.0)
+        Success := 0
+    endif
+    if (Success)
+    MatchedRa := CatRa[BestCatIds]
+    MatchedDec := CatDec[BestCatIds]
+    * Im HDevelop-Grafikfenster die gefundenen Korrespondenzen anzeigen.
+
+    dev_open_window (0, 0, 960, 640, 'black', WindowHandle)
+    dev_set_part (0, 0, Parameters[1]-1, Parameters[0]-1)
+    dev_display (Image)
+    gen_cross_contour_xld (MatchCrosses, ImgY[BestImageIds], ImgX[BestImageIds], 45, 0.7853981634)
+    dev_set_color ('green')
+    dev_set_line_width (2)
+    dev_display (MatchCrosses)
+    InfoText := ['Vorlaeufiger Katalogabgleich', 'Treffer: '+BestCount, 'RA: '+RaDeg$'.4f'+' deg', 'DEC: '+DecDeg$'.4f'+' deg', 'RMS: '+RefinedRms$'.2f'+' px']
+    disp_text (WindowHandle, InfoText, 'window', 12, 12, 'green', [], [])
+    endif
+else
+endif
+count_seconds (ZeitEnde)
+ZeitBild := ZeitNachBild-ZeitStart
+ZeitSternsuche := ZeitNachSternsuche-ZeitNachBild
+ZeitKatalog := ZeitNachKatalog-ZeitNachSternsuche
+ZeitDreiecke := ZeitNachDreiecken-ZeitNachKatalog
+ZeitAbgleich := ZeitNachAbgleich-ZeitNachDreiecken
+ZeitGesamt := ZeitEnde-ZeitStart
