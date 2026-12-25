@@ -50,6 +50,37 @@ sehen, in welche Richtung und wie weit ich noch korrigieren muss.
 Die zweite Achse und der Panoramamodus sind geplant. Der aktuelle Aufbau
 hat eine motorisierte Achse.
 
+## Roadmap
+
+### Polar alignment
+
+- **Calibrate the rotation axis.** Fit a mathematical model of the axis to
+  the camera orientations measured during the [three-point test](polausrichtung/).
+  Repeat the test to quantify how consistently it estimates the axis.
+- **Automate polar alignment.** Process images to detect stars, match them
+  against the local catalogue and calculate altitude and azimuth corrections.
+  Validate the corrections outdoors before automating the physical adjustments.
+  For now, the mount is adjusted by hand.
+
+### Mechanics and motion
+
+- **Develop the OG Star Tracker V2 further.** Measure the actual gear ratio
+  and tracking error on the assembled tracker to guide mechanical changes.
+- **Design parametric CAD models.** Create my own adjustable models for
+  motor mounts and camera brackets and publish 3D-printable parts with
+  assembly notes.
+- **Add a second motorised axis.** Calibrate its travel and coordinate both
+  motors so the camera can move between rows of a panorama.
+
+### Capture and control
+
+- **Automate panoramas.** Calculate the spacing between shots from the lens
+  field of view and desired overlap. Move, allow vibrations to settle and
+  trigger the shutter at each position for single-row and multi-row captures.
+- **Extend the [smartphone interface](websteuerung/).** Guide the user
+  through alignment, preview the panorama grid and show capture progress
+  with controls to pause and resume a sequence.
+
 ## Hardware und Testaufbau
 
 Arduino Nano ATmega328P mit CNC Shield V4 (HW-702), TMC2209 und X-Achse.
